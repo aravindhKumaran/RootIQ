@@ -36,3 +36,6 @@ htmlcov/
 
 # Application logs
 logs/
+
+# RootIQ raw log storage
+/storage/raw_logs/
