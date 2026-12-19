@@ -1,6 +1,11 @@
 from fastapi.testclient import TestClient
 from backend.app.main import app 
 
+from backend.app.database.dependency import get_db
+from backend.app.models.job_run import JobRun
+
+from uuid import uuid4
+
 client = TestClient(app)
 
 
@@ -39,19 +44,37 @@ def test_create_incident_invalid_severity():
     
     
 def test_create_incident_success():
-    payload = {
-        "title": "Databricks job failure",
-        "description": "Job failed during execution",
-        "severity": "high"
-    }
+    db = next(get_db())
 
-    response = client.post("/api/v1/incidents/", json=payload)
+    try:
+        job_run = JobRun(
+            job_id=1,
+            external_run_id=f"test_run_{uuid4().hex}",
+            run_status="failed",
+            raw_event={}
+        )
 
-    assert response.status_code == 200
+        db.add(job_run)
+        db.commit()
+        db.refresh(job_run)
 
-    data = response.json()
+        payload = {
+            "job_run_id": job_run.id,
+            "title": "Databricks job failure",
+            "description": "Job failed during execution",
+            "severity": "high"
+        }
 
-    assert data["title"] == "Databricks job failure"
-    assert data["severity"] == "high"
-    assert data["status"] == "open"
-    assert data["id"] == 1
+        response = client.post("/api/v1/incidents/", json=payload)
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data["job_run_id"] == job_run.id
+        assert data["title"] == "Databricks job failure"
+        assert data["severity"] == "high"
+        assert data["status"] == "open"
+
+    finally:
+        db.close()

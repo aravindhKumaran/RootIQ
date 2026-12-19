@@ -7,6 +7,7 @@ from backend.app.models.investigation import Investigation
 from backend.app.models.evidence_item import EvidenceItem
 from backend.app.models.human_review import HumanReview
 from backend.app.models.resolution import Resolution
+from backend.app.models.log_evidence import LogEvidence
 
 
 __all__ = [
@@ -14,6 +15,7 @@ __all__ = [
     "JobRun",
     "Incident",
     "LogArtifact",
+    "LogEvidence",
     "Investigation",
     "EvidenceItem",
     "HumanReview",
