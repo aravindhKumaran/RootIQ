@@ -16,7 +16,8 @@ from backend.app.database.connection import Base
 
 class LogEvidence(Base):
     """
-    Stores the structured evidence extracted from a raw log artifact.
+    Stores structured evidence extracted from a raw log artifact,
+    along with its rule-based failure classification.
 
     Each record represents one versioned evidence extraction result.
     """
@@ -45,6 +46,35 @@ class LogEvidence(Base):
     evidence_payload: Mapped[dict] = mapped_column(
         JSONB,
         nullable=False,
+    )
+
+    # Rule-based classification fields
+
+    classification_status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="unknown",
+    )
+
+    failure_category: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    failure_type: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    classification_rule: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    classifier_version: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="1.0",
     )
 
     created_at: Mapped[datetime] = mapped_column(

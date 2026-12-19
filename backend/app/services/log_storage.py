@@ -11,6 +11,8 @@ from backend.app.models.log_evidence import LogEvidence
 from log_engine.evidence_builder import build_investigation_evidence
 from log_engine.evidence_validator import validate_evidence_structure
 
+from log_engine.classifier.classifier import classify_evidence
+
 
 def get_project_root() -> Path:
     """Return the RootIQ project root directory."""
@@ -125,13 +127,14 @@ def register_log_artifact(
     return artifact
 
 
+
 def store_log_evidence(
     db: Session,
     log_artifact: LogArtifact,
     evidence_payload: dict | None = None,
 ) -> LogEvidence:
     """
-    Store or update the Evidence V1 payload for a log artifact.
+    Store or update Evidence V1 and its rule-based classification.
 
     If an evidence payload is supplied, reuse it.
     Otherwise, extract evidence directly from the raw log file.
@@ -148,6 +151,9 @@ def store_log_evidence(
             source_file=file_path.name,
         )
 
+    # Classify the validated evidence before persistence.
+    classification = classify_evidence(evidence_payload)
+
     statement = select(LogEvidence).where(
         LogEvidence.log_artifact_id == log_artifact.id,
         LogEvidence.schema_version == "1.0",
@@ -161,12 +167,22 @@ def store_log_evidence(
                 log_artifact_id=log_artifact.id,
                 schema_version="1.0",
                 evidence_payload=evidence_payload,
+                classification_status=classification.classification_status,
+                failure_category=classification.failure_category,
+                failure_type=classification.failure_type,
+                classification_rule=classification.classification_rule,
+                classifier_version=classification.classifier_version,
             )
 
             db.add(log_evidence)
 
         else:
             log_evidence.evidence_payload = evidence_payload
+            log_evidence.classification_status = classification.classification_status
+            log_evidence.failure_category = classification.failure_category
+            log_evidence.failure_type = classification.failure_type
+            log_evidence.classification_rule = classification.classification_rule
+            log_evidence.classifier_version = classification.classifier_version
 
         db.commit()
         db.refresh(log_evidence)
@@ -176,6 +192,8 @@ def store_log_evidence(
         raise
 
     return log_evidence
+
+
 
 
 def ingest_log_file(
@@ -191,7 +209,7 @@ def ingest_log_file(
     2. Register artifact metadata and checksum.
     3. Extract structured evidence.
     4. Validate the evidence structure.
-    5. Persist validated evidence.
+    5. Persist evidence and classification.
     """
 
     source_file = validate_log_file(source_file)
