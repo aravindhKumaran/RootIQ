@@ -39,3 +39,5 @@ logs/
 
 # RootIQ raw log storage
 /storage/raw_logs/
+
+llm_tests/

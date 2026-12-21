@@ -11,11 +11,46 @@ class Settings(BaseSettings):
 
     AI_PROVIDER: str = "gemini"
 
-    GEMINI_API_KEY: str | None = None
+    # Gemini configuration
+    GEMINI_API_KEYS: str | None = None
+    GEMINI_API_KEY: str | None = None  # Legacy single-key support
     GEMINI_MODEL: str | None = None
+    
+    # Groq configuration
+    GROQ_API_KEYS: str | None = None
+    GROQ_API_KEY: str | None = None  # Legacy single-key support
+    GROQ_MODEL: str | None = None
+    
+    
+    def get_provider_api_keys(self, provider: str) -> list[str]:
+        """Return configured API keys for the requested provider."""
 
-    XAI_API_KEY: str | None = None
-    XAI_MODEL: str | None = None
+        provider = provider.strip().lower()
+
+        if provider == "gemini":
+            configured_keys = self.GEMINI_API_KEYS
+            legacy_key = self.GEMINI_API_KEY
+
+        elif provider == "groq":
+            configured_keys = self.GROQ_API_KEYS
+            legacy_key = self.GROQ_API_KEY
+
+        else:
+            raise ValueError(f"Unsupported provider: {provider}")
+
+        if configured_keys:
+            return [
+                key.strip()
+                for key in configured_keys.split(",")
+                if key.strip()
+            ]
+
+        if legacy_key and legacy_key.strip():
+            return [legacy_key.strip()]
+
+        return []
+    
+    
 
     model_config = SettingsConfigDict(
         env_file=".env",
