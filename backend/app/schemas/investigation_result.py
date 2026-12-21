@@ -17,17 +17,27 @@ class IncidentSummary(BaseModel):
     impact_assessment: str
 
 
-class ObservedFact(BaseModel):
+class Finding(BaseModel):
     fact: str = Field(min_length=5)
 
     evidence_reference: str = Field(
-        description="Evidence ID and field or location supporting this fact."
+        description="Evidence ID and field or location supporting this finding."
     )
 
     significance: str
 
 
-class RootCauseHypothesis(BaseModel):
+class RootCauseAnalysis(BaseModel):
+    explanation: str = Field(min_length=20)
+
+    supporting_evidence: list[str] = Field(default_factory=list)
+
+    confidence: Literal["low", "medium", "high"]
+
+    verification_steps: list[str] = Field(min_length=1)
+
+
+class AlternativeHypothesis(BaseModel):
     title: str
 
     explanation: str = Field(min_length=20)
@@ -82,7 +92,6 @@ class CodeAnalysis(BaseModel):
     )
 
 
-
 class InvestigationLimitations(BaseModel):
     available_information: list[str] = Field(default_factory=list)
 
@@ -96,11 +105,13 @@ class InvestigationResult(BaseModel):
 
     incident_summary: IncidentSummary
 
-    observed_facts: list[ObservedFact] = Field(min_length=1)
+    findings: list[Finding] = Field(min_length=1)
 
-    root_cause_analysis: str = Field(min_length=20)
+    root_cause: RootCauseAnalysis
 
-    possible_causes: list[RootCauseHypothesis] = Field(min_length=1)
+    alternative_hypotheses: list[AlternativeHypothesis] = Field(
+        default_factory=list
+    )
 
     recommended_resolution: RecommendedResolution
 
