@@ -3,6 +3,7 @@ import json
 import logging
 import socket
 import time
+import re
 
 from backend.app.core.config import settings
 from backend.app.schemas.investigation_result import InvestigationResult
@@ -11,19 +12,29 @@ from backend.app.schemas.investigation_input import InvestigationInput
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from investigation.llm.base import BaseLLMProvider
-from investigation.llm.key_manager import get_key_manager
+from investigation.llm.key_manager import (
+    get_key_manager,
+    RATE_LIMIT_COOLDOWN_SECONDS,
+    QUOTA_EXHAUSTED_COOLDOWN_SECONDS,
+    SERVICE_UNAVAILABLE_COOLDOWN_SECONDS,
+)
 from investigation.prompts.registry import get_investigation_prompt
 
 logger = logging.getLogger(__name__)
 
-GEMINI_TIMEOUT_SECONDS = 120
+GEMINI_TIMEOUT_SECONDS = 60
 
 
 class GeminiProvider(BaseLLMProvider):
 
-    def __init__(self):
+    def __init__(self, model_name: str | None = None):
         self.key_manager = get_key_manager("gemini")
-        self.model_name = settings.GEMINI_MODEL or "gemini-3.8-flash"
+        self.model_name = (
+            model_name
+            or settings.GEMINI_PRIMARY_MODEL
+            or settings.GEMINI_MODEL
+            or "gemini-3.8-flash"
+        )
 
         logger.info(
             "Gemini provider initialized | Model: %s | Configured keys: %s",
@@ -32,30 +43,103 @@ class GeminiProvider(BaseLLMProvider):
         )
 
     @staticmethod
-    def _is_retryable_error(exc: Exception) -> bool:
+    def _get_status_code(exc: Exception) -> int | None:
+        """
+        Extract HTTP status from the original exception or
+        a LangChain-wrapped Google API exception.
+        """
 
-        status_code = getattr(exc, "status_code", None)
+        current_exc = exc
+        visited = set()
 
-        if status_code is None:
-            status_code = getattr(exc, "code", None)
+        while current_exc is not None and id(current_exc) not in visited:
+            visited.add(id(current_exc))
 
-        if status_code is None:
-            response = getattr(exc, "response", None)
-            status_code = getattr(response, "status_code", None)
+            status_code = getattr(current_exc, "status_code", None)
 
-        try:
-            status_code = int(status_code)
-        except (TypeError, ValueError):
-            status_code = None
+            if status_code is None:
+                status_code = getattr(current_exc, "code", None)
 
-        if status_code in (408, 429, 500, 502, 503, 504):
-            return True
+            if status_code is None:
+                response = getattr(current_exc, "response", None)
+                status_code = getattr(response, "status_code", None)
 
-        if isinstance(exc, (TimeoutError, socket.timeout)):
-            return True
+            try:
+                if status_code is not None:
+                    return int(status_code)
+            except (TypeError, ValueError):
+                pass
+
+            # Some Google exceptions expose the status only in their message.
+            match = re.search(
+                r"\b(408|429|500|502|503|504)\b",
+                str(current_exc),
+            )
+            if match:
+                return int(match.group(1))
+
+            current_exc = (
+                getattr(current_exc, "__cause__", None)
+                or getattr(current_exc, "__context__", None)
+            )
+
+        return None
+
+    @classmethod
+    def _classify_error(
+        cls,
+        exc: Exception,
+    ) -> tuple[bool, int | None, str]:
+
+        status_code = cls._get_status_code(exc)
 
         error_type = type(exc).__name__.lower()
         error_message = str(exc).lower()
+
+        daily_quota_indicators = (
+            "per_day",
+            "per day",
+            "daily quota",
+            "requests/day",
+            "requests per day",
+            "daily limit",
+            "quota exceeded",
+            "resource_exhausted",
+            "free_tier_requests",
+        )
+
+        # Check the message independently of HTTP status.
+        # LangChain wrappers sometimes hide the original 429 status.
+        if any(
+            indicator in error_message
+            for indicator in daily_quota_indicators
+        ):
+            return (
+                True,
+                QUOTA_EXHAUSTED_COOLDOWN_SECONDS,
+                "daily_quota_exhausted",
+            )
+
+        if status_code == 429:
+            return (
+                True,
+                RATE_LIMIT_COOLDOWN_SECONDS,
+                "temporary_rate_limit",
+            )
+
+        if status_code in (408, 500, 502, 503, 504):
+            return (
+                True,
+                SERVICE_UNAVAILABLE_COOLDOWN_SECONDS,
+                f"http_{status_code}",
+            )
+
+        if isinstance(exc, (TimeoutError, socket.timeout)):
+            return (
+                True,
+                SERVICE_UNAVAILABLE_COOLDOWN_SECONDS,
+                "network_timeout",
+            )
 
         retryable_errors = (
             "timeout",
@@ -69,10 +153,17 @@ class GeminiProvider(BaseLLMProvider):
             "networkerror",
         )
 
-        return any(
+        if any(
             error in error_type or error in error_message
             for error in retryable_errors
-        )
+        ):
+            return (
+                True,
+                SERVICE_UNAVAILABLE_COOLDOWN_SECONDS,
+                "network_error",
+            )
+
+        return False, None, "non_retryable_error"
 
     def investigate(
         self,
@@ -216,7 +307,11 @@ class GeminiProvider(BaseLLMProvider):
 
                 attempt_duration = time.perf_counter() - attempt_start
 
-                if not self._is_retryable_error(exc):
+                is_retryable, cooldown, error_category = (
+                    self._classify_error(exc)
+                )
+
+                if not is_retryable:
                     logger.exception(
                         "Non-retryable Gemini failure | Attempt: %s/%s | "
                         "Elapsed: %.2fs",
@@ -228,15 +323,20 @@ class GeminiProvider(BaseLLMProvider):
 
                 last_error = exc
 
-                self.key_manager.mark_key_unavailable(api_key)
+                self.key_manager.mark_key_unavailable(
+                    api_key,
+                    cooldown_seconds=cooldown,
+                )
 
                 logger.warning(
                     "Gemini attempt failed | Attempt: %s/%s | "
-                    "Error: %s | Duration: %.2fs | "
-                    "API key placed in cooldown",
+                    "Category: %s | HTTP status: %s | "
+                    "Cooldown: %ss | Duration: %.2fs",
                     attempt_number,
                     total_attempts,
-                    type(exc).__name__,
+                    error_category,
+                    self._get_status_code(exc),
+                    cooldown,
                     attempt_duration,
                 )
 

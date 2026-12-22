@@ -4,6 +4,15 @@ from time import monotonic
 
 from backend.app.core.config import settings
 
+DEFAULT_COOLDOWN_SECONDS = 60
+RATE_LIMIT_COOLDOWN_SECONDS = 60
+QUOTA_EXHAUSTED_COOLDOWN_SECONDS = 86400
+SERVICE_UNAVAILABLE_COOLDOWN_SECONDS = 60
+
+
+class AllAPIKeysUnavailableError(RuntimeError):
+    """Raised when all configured API keys are cooling down."""
+
 
 class APIKeyManager:
 
@@ -11,7 +20,7 @@ class APIKeyManager:
         self,
         provider: str,
         api_keys: list[str],
-        cooldown_seconds: int = 60,
+        cooldown_seconds: int = DEFAULT_COOLDOWN_SECONDS,
     ):
         self.provider = provider
         self._api_keys = [key.strip() for key in api_keys if key.strip()]
@@ -46,21 +55,31 @@ class APIKeyManager:
                     self._cooldowns.pop(index, None)
                     return self._api_keys[index]
 
-            raise RuntimeError(
+            raise AllAPIKeysUnavailableError(
                 f"All API keys for {self.provider} are currently cooling down."
             )
 
-    def mark_key_unavailable(self, key: str):
-
+    def mark_key_unavailable(
+        self,
+        key: str,
+        cooldown_seconds: int | None = None,
+    ):
         with self._lock:
             try:
                 index = self._api_keys.index(key)
             except ValueError:
                 raise ValueError("Unknown API key.")
 
-            self._cooldowns[index] = (
-                monotonic() + self._cooldown_seconds
+            cooldown = (
+                cooldown_seconds
+                if cooldown_seconds is not None
+                else self._cooldown_seconds
             )
+
+            if cooldown < 0:
+                raise ValueError("Cooldown cannot be negative.")
+
+            self._cooldowns[index] = monotonic() + cooldown
 
 
 gemini_key_manager = APIKeyManager(

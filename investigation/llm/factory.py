@@ -12,11 +12,12 @@ PROVIDER_REGISTRY = {
 }
 
 
-def get_llm_provider(provider_name: str | None = None,) -> BaseLLMProvider:
+def get_llm_provider(
+    provider_name: str | None = None,
+    model_name: str | None = None,
+) -> BaseLLMProvider:
     """
-    Initialize the requested LLM provider.
-
-    If no provider is specified, use the configured primary provider.
+    Initialize the requested LLM provider and optional model.
     """
 
     selected_provider = (
@@ -31,5 +32,4 @@ def get_llm_provider(provider_name: str | None = None,) -> BaseLLMProvider:
             f"Supported providers: {list(PROVIDER_REGISTRY.keys())}"
         )
 
-    return provider_class()
- 
+    return provider_class(model_name=model_name)

@@ -8,6 +8,7 @@ from backend.app.models.evidence_item import EvidenceItem
 from backend.app.models.human_review import HumanReview
 from backend.app.models.resolution import Resolution
 from backend.app.models.log_evidence import LogEvidence
+from backend.app.models.investigation_evaluation import InvestigationEvaluation
 
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "EvidenceItem",
     "HumanReview",
     "Resolution",
+    "InvestigationEvaluation",
 ]

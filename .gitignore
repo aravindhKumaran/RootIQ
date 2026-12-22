@@ -41,3 +41,5 @@ logs/
 /storage/raw_logs/
 
 llm_tests/
+
+temp/

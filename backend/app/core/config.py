@@ -14,12 +14,16 @@ class Settings(BaseSettings):
     # Gemini configuration
     GEMINI_API_KEYS: str | None = None
     GEMINI_API_KEY: str | None = None  # Legacy single-key support
-    GEMINI_MODEL: str | None = None
+    GEMINI_MODEL: str | None = None  # Legacy compatibility
+    GEMINI_PRIMARY_MODEL: str | None = None
+    GEMINI_FALLBACK_MODEL: str | None = None
     
     # Groq configuration
     GROQ_API_KEYS: str | None = None
     GROQ_API_KEY: str | None = None  # Legacy single-key support
-    GROQ_MODEL: str | None = None
+    GROQ_MODEL: str | None = None  # Legacy compatibility
+    GROQ_PRIMARY_MODEL: str | None = None
+    GROQ_FALLBACK_MODEL: str | None = None
     
     
     def get_provider_api_keys(self, provider: str) -> list[str]:
