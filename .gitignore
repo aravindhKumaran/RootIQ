@@ -43,3 +43,7 @@ logs/
 llm_tests/
 
 temp/
+
+frontend_legacy/
+
+.streamlit

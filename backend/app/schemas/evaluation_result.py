@@ -6,6 +6,7 @@ Defines the validated output structure
 of an investigation quality evaluation.
 """
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,9 +32,18 @@ class EvaluationResult(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    
+
     evaluation_id: int = Field(gt=0)
     investigation_id: int = Field(gt=0)
+    incident_id: int = Field(gt=0)
+
+    evaluation_type: Literal[
+        "manual",
+        "automated",
+        "human",
+    ]
+
+    evaluated_at: datetime
 
     rubric_version: str
     issue_catalog_version: str

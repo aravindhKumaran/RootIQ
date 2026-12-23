@@ -7,8 +7,8 @@ response validation, and database persistence.
 """
 
 from sqlalchemy.orm import Session
-from backend.app.models.incident import Incident
 
+from backend.app.models.incident import Incident
 from backend.app.models.investigation import Investigation
 from backend.app.models.investigation_evaluation import (
     InvestigationEvaluation,
@@ -33,6 +33,24 @@ from investigation.evaluation.llm_evaluator import (
 )
 
 
+def _build_evaluation_response(
+    result_data: dict,
+    evaluation_record: InvestigationEvaluation,
+    investigation: Investigation,
+) -> EvaluationResult:
+    """
+    Build a validated evaluation response using persisted metadata.
+    """
+
+    result_data["evaluation_id"] = evaluation_record.id
+    result_data["investigation_id"] = investigation.id
+    result_data["incident_id"] = investigation.incident_id
+    result_data["evaluation_type"] = evaluation_record.evaluation_type
+    result_data["evaluated_at"] = evaluation_record.evaluated_at
+
+    return EvaluationResult.model_validate(result_data)
+
+
 def evaluate_investigation(
     evaluation_request: EvaluationRequest,
     db: Session,
@@ -42,10 +60,8 @@ def evaluate_investigation(
     assigned dimension scores and issue codes.
 
     The evaluation result is persisted in the database.
-    Automatic investigation assessment will be implemented later.
     """
 
-    # 1. Retrieve the investigation being evaluated.
     investigation = db.get(
         Investigation,
         evaluation_request.investigation_id,
@@ -56,7 +72,6 @@ def evaluate_investigation(
             f"Investigation {evaluation_request.investigation_id} not found."
         )
 
-    # 2. Only completed investigations can be evaluated.
     if investigation.investigation_status != "completed":
         raise ValueError(
             "Only completed investigations can be evaluated."
@@ -67,8 +82,6 @@ def evaluate_investigation(
             "Investigation has no result to evaluate."
         )
 
-    # 3. Retrieve the evidence originally associated
-    # with the incident.
     investigation_input = get_investigation_input(
         db=db,
         incident_id=investigation.incident_id,
@@ -79,7 +92,6 @@ def evaluate_investigation(
         for item in investigation_input.evidence
     }
 
-    # 4. Validate evidence references in LLM findings.
     findings = investigation.result.get("findings", [])
 
     evidence_validation = validate_finding_evidence_references(
@@ -87,7 +99,6 @@ def evaluate_investigation(
         available_evidence=available_evidence,
     )
 
-    # Automatically flag invalid evidence references.
     issue_codes = list(evaluation_request.issue_codes)
 
     if (
@@ -95,20 +106,16 @@ def evaluate_investigation(
         and "INVALID_EVIDENCE_REFERENCE" not in issue_codes
     ):
         issue_codes.append("INVALID_EVIDENCE_REFERENCE")
-        
-        
-    # 3. Extract dimension scores.
+
     dimension_scores = (
         evaluation_request.dimension_scores.model_dump()
     )
 
-    # 4. Calculate the evaluation.
     result_data = build_evaluation_result(
         dimension_scores=dimension_scores,
         issue_codes=issue_codes,
     )
 
-    # 5. Create the database evaluation record.
     evaluation_record = InvestigationEvaluation(
         investigation_id=investigation.id,
         evaluation_type="manual",
@@ -123,7 +130,6 @@ def evaluate_investigation(
         evaluation_status=result_data["evaluation_status"],
     )
 
-    # 6. Persist the evaluation and retrieve its generated ID.
     try:
         db.add(evaluation_record)
         db.commit()
@@ -133,13 +139,11 @@ def evaluate_investigation(
         db.rollback()
         raise
 
-    # 7. Build the final API response using database identifiers.
-    result_data["evaluation_id"] = evaluation_record.id
-    result_data["investigation_id"] = investigation.id
-
-    result = EvaluationResult.model_validate(result_data)
-
-    return result
+    return _build_evaluation_response(
+        result_data=result_data,
+        evaluation_record=evaluation_record,
+        investigation=investigation,
+    )
 
 
 def evaluate_investigation_automatically(
@@ -151,7 +155,6 @@ def evaluate_investigation_automatically(
     and persist the resulting evaluation.
     """
 
-    # 1. Retrieve the investigation.
     investigation = db.get(
         Investigation,
         investigation_id,
@@ -172,7 +175,6 @@ def evaluate_investigation_automatically(
             "Investigation has no result to evaluate."
         )
 
-    # 2. Retrieve the original investigation evidence.
     investigation_input = get_investigation_input(
         db=db,
         incident_id=investigation.incident_id,
@@ -183,13 +185,11 @@ def evaluate_investigation_automatically(
         for item in investigation_input.evidence
     }
 
-    # 3. Ask Gemini to evaluate the investigation.
     automatic_response = evaluate_with_gemini(
         investigation_result=investigation.result,
         available_evidence=available_evidence,
     )
 
-    # 4. Validate evidence references independently.
     findings = investigation.result.get("findings", [])
 
     evidence_validation = validate_finding_evidence_references(
@@ -205,13 +205,11 @@ def evaluate_investigation_automatically(
     ):
         issue_codes.append("INVALID_EVIDENCE_REFERENCE")
 
-    # 5. Calculate scores and construct detected issues.
     result_data = build_evaluation_result(
         dimension_scores=automatic_response.dimension_scores,
         issue_codes=issue_codes,
     )
 
-    # 6. Persist the automated evaluation.
     evaluation_record = InvestigationEvaluation(
         investigation_id=investigation.id,
         evaluation_type="automated",
@@ -235,8 +233,10 @@ def evaluate_investigation_automatically(
         db.rollback()
         raise
 
-    # 7. Move the incident to under_review after evaluation persistence.
-    incident = db.get(Incident, investigation.incident_id)
+    incident = db.get(
+        Incident,
+        investigation.incident_id,
+    )
 
     if incident is not None:
         incident.status = "under_review"
@@ -246,9 +246,9 @@ def evaluate_investigation_automatically(
         except Exception:
             db.rollback()
             raise
-        
-    # 7. Construct the API response.
-    result_data["evaluation_id"] = evaluation_record.id
-    result_data["investigation_id"] = investigation.id
 
-    return EvaluationResult.model_validate(result_data)
+    return _build_evaluation_response(
+        result_data=result_data,
+        evaluation_record=evaluation_record,
+        investigation=investigation,
+    )

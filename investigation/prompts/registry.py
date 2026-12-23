@@ -9,15 +9,17 @@ from investigation.prompts.investigation_v2 import (
 
 from investigation.prompts.investigation_v3 import INVESTIGATION_SYSTEM_PROMPT as V3_PROMPT
 from investigation.prompts.investigation_v4 import INVESTIGATION_SYSTEM_PROMPT as V4_PROMPT
+from investigation.prompts.investigation_v5 import INVESTIGATION_SYSTEM_PROMPT as V5_PROMPT
 
 
-ACTIVE_PROMPT_VERSION = "v4"
+ACTIVE_PROMPT_VERSION = "v5"
 
 PROMPT_REGISTRY = {
     "v1": V1_PROMPT,
     "v2": V2_PROMPT,
     "v3": V3_PROMPT,
-    "v4": V3_PROMPT,
+    "v4": V4_PROMPT,
+    "v5": V5_PROMPT,
 }
 
 

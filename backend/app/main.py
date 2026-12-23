@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from backend.app.api.router import api_router
 from backend.app.core.config import settings
 from contextlib import asynccontextmanager
+from fastapi.middleware.cors import CORSMiddleware 
 
 import logging
 
@@ -28,6 +29,17 @@ app = FastAPI(
     description="AI-powered production incident intelligence platform",
     version=settings.APP_VERSION,
     lifespan=lifespan
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 logger.info("RootIQ application initialized")
