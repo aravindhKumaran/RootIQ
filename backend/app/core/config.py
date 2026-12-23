@@ -1,3 +1,5 @@
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,18 +16,29 @@ class Settings(BaseSettings):
     # Gemini configuration
     GEMINI_API_KEYS: str | None = None
     GEMINI_API_KEY: str | None = None  # Legacy single-key support
-    GEMINI_MODEL: str | None = None  # Legacy compatibility
+    GEMINI_MODEL: str | None = None
     GEMINI_PRIMARY_MODEL: str | None = None
     GEMINI_FALLBACK_MODEL: str | None = None
-    
+
     # Groq configuration
     GROQ_API_KEYS: str | None = None
     GROQ_API_KEY: str | None = None  # Legacy single-key support
-    GROQ_MODEL: str | None = None  # Legacy compatibility
+    GROQ_MODEL: str | None = None
     GROQ_PRIMARY_MODEL: str | None = None
     GROQ_FALLBACK_MODEL: str | None = None
-    
-    
+
+    @field_validator("AI_PROVIDER")
+    @classmethod
+    def validate_ai_provider(cls, value: str) -> str:
+        provider = value.strip().lower()
+
+        if provider not in {"gemini", "groq"}:
+            raise ValueError(
+                "AI_PROVIDER must be either 'gemini' or 'groq'."
+            )
+
+        return provider
+
     def get_provider_api_keys(self, provider: str) -> list[str]:
         """Return configured API keys for the requested provider."""
 
@@ -53,13 +66,11 @@ class Settings(BaseSettings):
             return [legacy_key.strip()]
 
         return []
-    
-    
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
 
 

@@ -1,9 +1,32 @@
 
 from types import SimpleNamespace
-from unittest.mock import call
 
 from investigation.llm.key_manager import AllAPIKeysUnavailableError
 from investigation.services import investigation_service
+
+
+
+def make_investigation_db():
+    """Create a minimal DB mock containing an existing incident."""
+
+    incident = SimpleNamespace(status="investigating")
+
+    db = SimpleNamespace(
+        commit=lambda: None,
+        rollback=lambda: None,
+    )
+
+    def fake_get(model, incident_id):
+        if model is investigation_service.Incident:
+            assert incident_id == 10
+            return incident
+
+        return None
+
+    db.get = fake_get
+
+    return db
+
 
 
 def test_primary_model_success_stops_fallback(monkeypatch):
@@ -32,13 +55,11 @@ def test_primary_model_success_stops_fallback(monkeypatch):
         model_name="gemini-3.8-flash",
     )
 
-    attempt_mock = SimpleNamespace()
-
+    attempt_mock = make_investigation_db()
     calls = []
 
     def fake_attempt(**kwargs):
         calls.append(kwargs)
-
         return successful_investigation
 
     monkeypatch.setattr(
@@ -54,7 +75,6 @@ def test_primary_model_success_stops_fallback(monkeypatch):
 
     assert result is successful_investigation
     assert len(calls) == 1
-
     assert calls[0]["provider_name"] == "gemini"
     assert calls[0]["model_name"] == "gemini-3.8-flash"
 
@@ -109,12 +129,11 @@ def test_retryable_primary_failure_uses_next_model(monkeypatch):
     )
 
     result = investigation_service.run_investigation(
-        db=SimpleNamespace(),
+        db=make_investigation_db(),
         incident_id=10,
     )
 
     assert result is successful_investigation
-
     assert calls == [
         ("gemini", "gemini-3.8-flash"),
         ("gemini", "gemini-3.5-flash-lite"),
@@ -168,7 +187,7 @@ def test_both_gemini_models_fail_then_groq_succeeds(monkeypatch):
     )
 
     result = investigation_service.run_investigation(
-        db=SimpleNamespace(),
+        db=make_investigation_db(),
         incident_id=10,
     )
 
@@ -177,6 +196,8 @@ def test_both_gemini_models_fail_then_groq_succeeds(monkeypatch):
 
 
 def test_non_retryable_failure_stops_fallback(monkeypatch):
+    import pytest
+
     model_sequence = [
         ("gemini", "gemini-3.8-flash"),
         ("gemini", "gemini-3.5-flash-lite"),
@@ -208,11 +229,12 @@ def test_non_retryable_failure_stops_fallback(monkeypatch):
         fake_attempt,
     )
 
-    import pytest
-
-    with pytest.raises(ValueError, match="Invalid request configuration"):
+    with pytest.raises(
+        ValueError,
+        match="Invalid request configuration",
+    ):
         investigation_service.run_investigation(
-            db=SimpleNamespace(),
+            db=make_investigation_db(),
             incident_id=10,
         )
 
@@ -220,6 +242,8 @@ def test_non_retryable_failure_stops_fallback(monkeypatch):
 
 
 def test_all_models_fail_raises_last_error(monkeypatch):
+    import pytest
+
     model_sequence = [
         ("gemini", "gemini-3.8-flash"),
         ("gemini", "gemini-3.5-flash-lite"),
@@ -254,14 +278,12 @@ def test_all_models_fail_raises_last_error(monkeypatch):
         fake_attempt,
     )
 
-    import pytest
-
     with pytest.raises(
         AllAPIKeysUnavailableError,
         match="openai/gpt-oss-120b unavailable",
     ):
         investigation_service.run_investigation(
-            db=SimpleNamespace(),
+            db=make_investigation_db(),
             incident_id=10,
         )
 
@@ -363,6 +385,8 @@ def test_provider_attempt_persists_successful_investigation(monkeypatch):
 
 
 def test_provider_attempt_persists_failed_investigation(monkeypatch):
+    import pytest
+
     db = FakeDBSession()
 
     class FakeProvider:
@@ -381,8 +405,6 @@ def test_provider_attempt_persists_failed_investigation(monkeypatch):
         "get_llm_provider",
         lambda **kwargs: FakeProvider(),
     )
-
-    import pytest
 
     with pytest.raises(
         TimeoutError,

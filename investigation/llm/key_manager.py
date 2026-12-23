@@ -11,7 +11,7 @@ SERVICE_UNAVAILABLE_COOLDOWN_SECONDS = 60
 
 
 class AllAPIKeysUnavailableError(RuntimeError):
-    """Raised when all configured API keys are cooling down."""
+    """Raised when all configured API keys are unavailable."""
 
 
 class APIKeyManager:
@@ -29,11 +29,6 @@ class APIKeyManager:
         self._current_index = 0
         self._lock = Lock()
 
-        if not self._api_keys:
-            raise ValueError(
-                f"No API keys configured for provider: {provider}"
-            )
-
     @property
     def key_count(self) -> int:
         return len(self._api_keys)
@@ -41,10 +36,17 @@ class APIKeyManager:
     def get_next_key(self) -> str:
 
         with self._lock:
+
+            if not self._api_keys:
+                raise AllAPIKeysUnavailableError(
+                    f"No API keys configured for provider: {self.provider}"
+                )
+
             current_time = monotonic()
 
             for _ in range(len(self._api_keys)):
                 index = self._current_index
+
                 self._current_index = (
                     self._current_index + 1
                 ) % len(self._api_keys)
@@ -65,6 +67,7 @@ class APIKeyManager:
         cooldown_seconds: int | None = None,
     ):
         with self._lock:
+
             try:
                 index = self._api_keys.index(key)
             except ValueError:
