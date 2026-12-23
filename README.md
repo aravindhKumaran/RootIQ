@@ -8,8 +8,8 @@ The platform combines structured incident management, evidence-driven AI investi
 RootIQ aims to reduce the manual effort involved in diagnosing data pipeline failures while improving the consistency, traceability, and reliability of investigation outcomes.
 
 
-<video src="docs/images/demo.mp4" controls width="100%">
-</video>
+[<video src="docs/images/demo.mp4" controls width="100%">
+</video>](https://github.com/user-attachments/assets/2431f7a1-65d8-492d-a9dd-9f3736b44265)
 
 ---
 
